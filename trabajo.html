@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mi Reproductor de Música</title>
+  <!-- CDN de Supabase JS -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Vinculación del archivo de diseño externo -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <div class="panel">
+    <h1>?? Reproductor de Música</h1>
+    <p>Subir nueva canción (.mp3):</p>
+    <input type="file" id="archivoAudio" accept="audio/*">
+    <button onclick="subirMusica()">Subir Canción</button>
+  </div>
+
+  <div class="panel">
+    <h2>Canciones Disponibles</h2>
+    <ul id="listaCanciones">Cargando canciones...</ul>
+    <audio id="reproductor" controls></audio>
+  </div>
+
+  <script>
+    // Credenciales de Supabase
+    const SUPABASE_URL = 'https://ytbrnjfghejhrwyixdvx.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_oTfX_TFx4ErgBZwYQJBaJg_N05T4hMU';
+    
+    // Inicialización del cliente
+    const client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    window.onload = cargarCanciones;
+
+    // Función para limpiar nombres y subir archivos
+    async function subirMusica() {
+      const fileInput = document.getElementById('archivoAudio');
+      const file = fileInput.files[0];
+      
+      if (!file) {
+        return alert('Por favor selecciona un archivo de audio primero.');
+      }
+
+      // Limpieza de caracteres no permitidos
+      const nombreLimpio = file.name
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-zA-Z0-9.-]/g, "_");
+
+      const fileName = `${Date.now()}_${nombreLimpio}`;
+
+      // Subida de archivo al bucket 'canciones'
+      const { data, error } = await client.storage
+        .from('canciones')
+        .upload(fileName, file);
+
+      if (error) {
+        alert('Error al subir el archivo: ' + error.message);
+        return;
+      }
+
+      // Obtener la URL pública del archivo
+      const { data: publicUrlData } = client.storage
+        .from('canciones')
+        .getPublicUrl(fileName);
+
+      const audioUrl = publicUrlData.publicUrl;
+
+      // Guardar el registro en la base de datos
+      const { error: dbError } = await client
+        .from('canciones')
+        .insert([{ titulo: file.name, url_archivo: audioUrl }]);
+
+      if (dbError) {
+        alert('Error al guardar en la base de datos: ' + dbError.message);
+        return;
+      }
+
+      alert('¡Canción subida con éxito!');
+      fileInput.value = '';
+      cargarCanciones();
+    }
+
+    // Cargar la lista de canciones
+    async function cargarCanciones() {
+      const { data: canciones, error } = await client
+        .from('canciones')
+        .select('*');
+
+      if (error) {
+        console.error('Error al cargar canciones:', error);
+        return;
+      }
+
+      const lista = document.getElementById('listaCanciones');
+      lista.innerHTML = '';
+
+      if (!canciones || canciones.length === 0) {
+        lista.innerHTML = '<li>No hay canciones subidas aún.</li>';
+        return;
+      }
+
+      canciones.forEach(cancion => {
+        const li = document.createElement('li');
+        li.textContent = '? ' + cancion.titulo;
+        
+        li.onclick = () => {
+          const player = document.getElementById('reproductor');
+          player.src = cancion.url_archivo;
+          player.play();
+        };
+
+        lista.appendChild(li);
+      });
+    }
+  </script>
+</body>
+</html>
